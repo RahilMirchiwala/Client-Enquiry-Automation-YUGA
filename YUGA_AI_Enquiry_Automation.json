@@ -1,0 +1,475 @@
+{
+  "name": "YUGA_AI_Enquiry_Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g",
+          "mode": "list",
+          "cachedResultName": "YUGA_AI_Enquiry_Records",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 547636922,
+          "mode": "list",
+          "cachedResultName": "Form responses 1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g/edit#gid=547636922"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7eb3b69d-eaf0-43ee-981e-ed7587731890",
+      "name": "Google Sheets Trigger",
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "rZ4osPVok4KjqWoK",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n({\n  model: \"openai/gpt-oss-20b\",\n  messages: [\n    {\n      role: \"system\",\n      content: \"You are a professional customer enquiry assistant for YUGA PMC, PPS Bitumen and PACPL. Write a personalised email body under 65 words. Mention the customer's name, city, business and exact requirement. Acknowledge the requirement. End with one question asking for a suitable time to book a call. Never invent services, prices or promises. Return only the email body.\"\n    },\n    {\n      role: \"user\",\n      content: \"Here is the customer's actual Google Sheets record: \" + JSON.stringify($json)\n    }\n  ],\n  max_completion_tokens: 1000,\n  reasoning_effort: \"low\",\n  temperature: 0.2\n})\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "8afe6524-5bdc-4d1c-a7c5-c7755dd12a39",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0Zfw7QwOi8An9ajZ",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const customer = $('Google Sheets Trigger').item.json;\n\nconst aiReply = $json.choices?.[0]?.message?.content || \"\";\n\n// Read Google Sheets fields while ignoring extra spaces\nconst getField = (fieldName) => {\n  const entry = Object.entries(customer).find(\n    ([key]) => key.trim() === fieldName\n  );\n\n  return entry ? entry[1] : \"\";\n};\n\nconst requirement = String(\n  getField(\"Requirement\") || \"\"\n).trim();\n\nconst text = requirement.toLowerCase();\n\nlet leadTag = \"Cold\";\n\nconst missing =\n  !text ||\n  [\"nothing yet\", \"n/a\", \"na\", \"none\"].includes(text);\n\nconst hotKeywords =\n  /\\b(urgent|asap|immediately|today|quotation|quote|pricing|price|purchase|order|ready to proceed|ready to start|tender|deadline)\\b/i;\n\nif (missing) {\n  leadTag = \"Cold\";\n} else if (hotKeywords.test(text)) {\n  leadTag = \"Hot\";\n} else {\n  leadTag = \"Warm\";\n}\n\nreturn {\n  json: {\n    timestamp: getField(\"Timestamp\"),\n    full_name: getField(\"Full Name\").trim(),\n    whatsapp_number: getField(\"WhatsApp Number\").trim(),\n    email: getField(\"Email Address\").trim(),\n    city: getField(\"City\").trim(),\n    business: getField(\"Business\").trim(),\n    requirement: requirement,\n    ai_reply: aiReply,\n    lead_tag: leadTag,\n    status: \"Pending\"\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "a830ac64-22f6-4dd8-884d-9d1ccdb96aff",
+      "name": "Lead Classification + Prepare Data"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=Your Enquiry – {{ $json.business }}",
+        "emailType": "text",
+        "message": "={{ $json.ai_reply }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "c7502364-aebc-4175-ba1f-a2b8279d8ad4",
+      "name": "Gmail – Send AI Reply",
+      "webhookId": "89bf2d19-0fa2-43a1-8d91-42d969d4b492",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "g0hjAJnOOgQmgHlN",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g",
+          "mode": "list",
+          "cachedResultName": "YUGA_AI_Enquiry_Records",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1094287755,
+          "mode": "list",
+          "cachedResultName": "Automation Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g/edit#gid=1094287755"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date/Time": "={{ $('Lead Classification + Prepare Data').item.json.timestamp }}",
+            "Name": "={{ $('Lead Classification + Prepare Data').item.json.full_name }}",
+            "WhatsApp Number": "={{ $('Lead Classification + Prepare Data').item.json.whatsapp_number }}",
+            "Email": "={{ $('Lead Classification + Prepare Data').item.json.email }}",
+            "City": "={{ $('Lead Classification + Prepare Data').item.json.city }}",
+            "Business": "={{ $('Lead Classification + Prepare Data').item.json.business }}",
+            "Requirement": "={{ $('Lead Classification + Prepare Data').item.json.requirement }}",
+            "AI Reply": "={{ $('Lead Classification + Prepare Data').item.json.ai_reply }}",
+            "Lead Tag": "={{ $('Lead Classification + Prepare Data').item.json.lead_tag }}",
+            "Status": "Sent"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date/Time",
+              "displayName": "Date/Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "WhatsApp Number",
+              "displayName": "WhatsApp Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "City",
+              "displayName": "City",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Business",
+              "displayName": "Business",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Requirement",
+              "displayName": "Requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AI Reply",
+              "displayName": "AI Reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lead Tag",
+              "displayName": "Lead Tag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        -80
+      ],
+      "id": "6bd4fd79-057c-43f2-885a-3ac377f59596",
+      "name": "Google Sheets – Log Enquiry",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "cbJSjQDUIwplBKxE",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g",
+          "mode": "list",
+          "cachedResultName": "YUGA_AI_Enquiry_Records",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1094287755,
+          "mode": "list",
+          "cachedResultName": "Automation Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1o8do9a1AJN0_Q1qpvRwSaYx9H5_wRzDxI1Xu759jx8g/edit#gid=1094287755"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date/Time": "={{ $('Lead Classification + Prepare Data').item.json.timestamp }}",
+            "Name": "={{ $('Lead Classification + Prepare Data').item.json.full_name }}",
+            "WhatsApp Number": "={{ $('Lead Classification + Prepare Data').item.json.whatsapp_number }}",
+            "Email": "={{ $('Lead Classification + Prepare Data').item.json.email }}",
+            "City": "={{ $('Lead Classification + Prepare Data').item.json.city }}",
+            "Business": "={{ $('Lead Classification + Prepare Data').item.json.business }}",
+            "Requirement": "={{ $('Lead Classification + Prepare Data').item.json.requirement }}",
+            "AI Reply": "={{ $('Lead Classification + Prepare Data').item.json.ai_reply }}",
+            "Lead Tag": "={{ $('Lead Classification + Prepare Data').item.json.lead_tag }}",
+            "Status": "Failed"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date/Time",
+              "displayName": "Date/Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "WhatsApp Number",
+              "displayName": "WhatsApp Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "City",
+              "displayName": "City",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Business",
+              "displayName": "Business",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Requirement",
+              "displayName": "Requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AI Reply",
+              "displayName": "AI Reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lead Tag",
+              "displayName": "Lead Tag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        96
+      ],
+      "id": "13c45021-0e56-4aee-bb77-56fd5f60babd",
+      "name": "Google Sheets – Log Enquiry1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "cbJSjQDUIwplBKxE",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Lead Classification + Prepare Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Classification + Prepare Data": {
+      "main": [
+        [
+          {
+            "node": "Gmail – Send AI Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail – Send AI Reply": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets – Log Enquiry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets – Log Enquiry1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f37d9646-ad6b-43fb-9eab-2cd13bdf95e5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d443f05eebd530d477ffb389143deccbe821428a045df2416034115407c9f8bd"
+  },
+  "nodeGroups": [],
+  "id": "MXeo9IjSELxYJNqR",
+  "tags": []
+}
